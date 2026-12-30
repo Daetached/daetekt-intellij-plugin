@@ -28,7 +28,8 @@ class ApplyFixTemplateAction(
     override fun getFamilyName(): String = DETEKT
 
     override fun isAvailable(project: Project, editor: Editor, file: PsiFile): Boolean =
-        file.isWritable && template.editWithin(editor.document.charsSequence, range.startOffset, range.endOffset) != null
+        file.isWritable &&
+            template.editWithin(editor.document.charsSequence, range.startOffset, range.endOffset) != null
 
     override fun invoke(project: Project, editor: Editor, file: PsiFile) {
         val document = editor.document

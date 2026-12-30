@@ -22,6 +22,9 @@ import io.gitlab.arturbosch.detekt.idea.rules.rulesPage
 import java.awt.datatransfer.StringSelection
 import javax.swing.JComponent
 
+private const val LINK_LIGHT = 0x2470B3
+private const val LINK_DARK = 0x589DF6
+
 internal class RulesView(
     private val project: Project,
     private val openUrl: (String) -> Unit,
@@ -32,6 +35,7 @@ internal class RulesView(
     private val bridge = browserBase().let { JBCefJSQuery.create(it) }
     private var entries: List<RuleEntry>? = null
     private var sources: Map<String, RuleSource> = emptyMap()
+
     @Volatile
     private var viewState: String? = null
 
@@ -72,7 +76,8 @@ internal class RulesView(
         application.executeOnPooledThread {
             val loaded = runCatching {
                 val rules = ConfiguredService(project).describeRules()
-                val located = runCatching { locateRuleSources(project, rules.filter { it.custom }.mapNotNull { it.className }) }
+                val customClasses = rules.filter { it.custom }.mapNotNull { it.className }
+                val located = runCatching { locateRuleSources(project, customClasses) }
                     .onFailure { logger.warn("Could not locate custom rule sources", it) }
                     .getOrDefault(emptyMap())
                 rules.map { RuleEntry(it, it.className?.let(located::get)) } to located
@@ -108,7 +113,7 @@ internal class RulesView(
             background = UIUtil.getPanelBackground(),
             foreground = UIUtil.getLabelForeground(),
             muted = UIUtil.getContextHelpForeground(),
-            accent = JBColor.namedColor("Link.activeForeground", JBColor(0x2470B3, 0x589DF6)),
+            accent = JBColor.namedColor("Link.activeForeground", JBColor(LINK_LIGHT, LINK_DARK)),
             surface = JBColor.namedColor("TextField.background", UIUtil.getPanelBackground()),
             border = JBColor.border(),
             codeBackground = scheme.defaultBackground,

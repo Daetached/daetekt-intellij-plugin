@@ -32,7 +32,7 @@ class SuppressWithAnnotationAction(
     override fun invoke(project: Project, editor: Editor, file: PsiFile) {
         val document = editor.document
         if (fileLevel) {
-            document.insertString(0, "@file:Suppress(\"$ruleId\")\n")
+            document.insertString(0, """@file:Suppress("$ruleId")""" + "\n")
         } else {
             suppressAbove(document, offset, ruleId)
         }
@@ -59,7 +59,7 @@ internal fun suppressAbove(document: Document, offset: Int, ruleId: String) {
         above--
     }
     val indent = document.lineText(line).takeWhile { it == ' ' || it == '\t' }
-    document.insertString(document.getLineStartOffset(line), "$indent@Suppress(\"$ruleId\")\n")
+    document.insertString(document.getLineStartOffset(line), """$indent@Suppress("$ruleId")""" + "\n")
 }
 
 private fun Document.lineText(line: Int): String =

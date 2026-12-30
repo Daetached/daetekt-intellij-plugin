@@ -17,9 +17,7 @@ class DetektConfig(private val project: Project) : BoundSearchableConfigurable(
 
     private val settings = project.service<DetektPluginSettings>()
 
-    override fun createPanel(): DialogPanel {
-        return DetektConfigUi(settings, project).createPanel()
-    }
+    override fun createPanel(): DialogPanel = DetektConfigUi(settings, project).createPanel()
 
     override fun apply() {
         super.apply()

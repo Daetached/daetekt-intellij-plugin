@@ -12,6 +12,8 @@ import org.jetbrains.intellij.platform.gradle.tasks.PrepareSandboxTask
 import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
 import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
 import org.jetbrains.kotlin.gradle.dsl.jvm.JvmTargetValidationMode
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -19,6 +21,7 @@ import java.util.zip.ZipOutputStream
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.intellijPlatform)
+    alias(libs.plugins.daetekt)
     alias(libs.plugins.versions)
     alias(libs.plugins.github.release)
 }
@@ -66,6 +69,30 @@ repositories {
 val engine = sourceSets.create("engine")
 val testRules = sourceSets.create("testRules")
 
+val kotlinReleases = providers.gradleProperty("detekt.kotlinReleases").get().split(',').map { it.trim() }
+val bundledRelease = kotlinReleases.lastOrNull { '-' !in it } ?: kotlinReleases.last()
+
+val engineRuntimes = kotlinReleases.associateWith { release ->
+    configurations.create("engineRuntime$release") {
+        isCanBeConsumed = false
+        extendsFrom(
+            configurations[engine.implementationConfigurationName],
+            configurations[engine.runtimeOnlyConfigurationName],
+        )
+        attributes {
+            attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+            attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
+            attribute(
+                TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+                objects.named(TargetJvmEnvironment.STANDARD_JVM),
+            )
+            attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 21)
+        }
+    }
+}
+
 dependencies {
     registerTransform(DeduplicateJarEntries::class) {
         from.attribute(artifactType, "jar")
@@ -74,17 +101,21 @@ dependencies {
 
     engine.compileOnlyConfigurationName(sourceSets.main.get().output)
     engine.implementationConfigurationName(libs.detekt.api)
-    engine.implementationConfigurationName(libs.detekt.tooling)
     engine.implementationConfigurationName(libs.snakeyaml.engine)
-    engine.runtimeOnlyConfigurationName(libs.detekt.cli)
-    // detekt-rules-ktlint-wrapper 2.0.0-alpha.6 duplicates META-INF/LICENSE.txt and META-INF/versions/9/module-info.class entries,
+    engineRuntimes.forEach { (release, runtime) ->
+        val engineVersion = "${libs.versions.detekt.get()}-dae.${release.substringBefore('-')}"
+        runtime("${libs.detekt.cli.get().module}:$engineVersion")
+    }
+    // detekt-rules-ktlint-wrapper 2.2.0 duplicates META-INF/LICENSE.txt and META-INF/versions/9/module-info.class entries,
     // which JetBrains Marketplace rejects.
     engine.runtimeOnlyConfigurationName(libs.detekt.ktlintWrapper) {
         attributes {
             attribute(artifactType, "deduplicated-jar")
         }
-        because("detekt-rules-ktlint-wrapper 2.0.0-alpha.6 contains duplicate ZIP entries rejected by JetBrains Marketplace")
+        because("detekt-rules-ktlint-wrapper 2.2.0 contains duplicate ZIP entries rejected by JetBrains Marketplace")
     }
+
+    detektPlugins(libs.detekt.ktlintWrapper)
 
     testRules.compileOnlyConfigurationName(libs.detekt.api)
 
@@ -115,6 +146,16 @@ kotlin {
     }
 }
 
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom("config/detekt.yaml")
+    baseline = file("config/baseline.xml")
+}
+
+tasks.check {
+    dependsOn("detektMain", "detektTest", "detektEngine", "detektTestRules")
+}
+
 tasks.compileJava {
     options.release = 21
 }
@@ -134,14 +175,38 @@ val testRulesJar = tasks.register<Jar>("testRulesJar") {
 }
 
 val syncDetektRuntime = tasks.register<Sync>("syncDetektRuntime") {
-    from(engineJar)
-    from(configurations.named(engine.runtimeClasspathConfigurationName))
+    engineRuntimes.forEach { (release, runtime) ->
+        into(release) {
+            from(engineJar)
+            from(runtime)
+        }
+    }
     into(layout.buildDirectory.dir("detekt-runtime"))
 }
 
+val engineManifests = (engineRuntimes - bundledRelease).mapValues { (release, runtime) ->
+    tasks.register("engineManifest$release") {
+        val artifacts = runtime.incoming.artifacts.resolvedArtifacts
+        val manifest = layout.buildDirectory.file("engine-manifests/$release/engine.txt")
+        inputs.files(runtime)
+        outputs.file(manifest)
+        doLast {
+            val lines = artifacts.get().map { artifact ->
+                val module = artifact.id.componentIdentifier as ModuleComponentIdentifier
+                val directory = "${module.group.replace('.', '/')}/${module.module}/${module.version}"
+                val digest = MessageDigest.getInstance("SHA-256").digest(artifact.file.readBytes())
+                "${HexFormat.of().formatHex(digest)} $directory/${artifact.file.name}"
+            }
+            manifest.get().asFile.writeText(lines.sorted().joinToString("\n", postfix = "\n"))
+        }
+    }
+}
+
 tasks.withType<PrepareSandboxTask>().configureEach {
-    from(syncDetektRuntime) {
-        into(pluginName.map { "$it/detekt" })
+    engineRuntimes.forEach { (release, runtime) ->
+        from(listOf(engineJar, engineManifests[release] ?: runtime)) {
+            into(pluginName.map { "$it/detekt/$release" })
+        }
     }
 }
 

@@ -145,6 +145,6 @@ class DetektPluginSettings(
     enum class EnableForProjectPromptResult {
         NotSet,
         Declined,
-        Accepted
+        Accepted,
     }
 }

@@ -1,0 +1,32 @@
+complexity:
+  TooManyFunctions:
+    ignorePrivate: true
+
+ktlint:
+  active: true
+  BlankLineBetweenWhenConditions:
+    active: false
+  ClassSignature:
+    active: false
+  CommentSpacing:
+    excludes: ['**/DetektPluginSettings.kt']
+  FunctionSignature:
+    active: false
+  MaximumLineLength:
+    active: false
+  TrailingCommaOnCallSite:
+    active: false
+
+standard-library:
+  DoubleMutabilityForCollection:
+    excludes: ['**/DetektPluginSettings.kt']
+
+style:
+  MaxLineLength:
+    active: true
+    excludes: ['**/test/**']
+    excludeCommentStatements: true
+  ReturnCount:
+    excludeGuardClauses: true
+  StringShouldBeRawString:
+    excludes: ['**/test/**']

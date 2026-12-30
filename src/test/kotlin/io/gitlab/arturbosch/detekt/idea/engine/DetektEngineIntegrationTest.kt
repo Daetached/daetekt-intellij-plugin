@@ -6,19 +6,33 @@ import io.gitlab.arturbosch.detekt.idea.engine.api.KTLINT_RULE_SET_ID
 import io.gitlab.arturbosch.detekt.idea.engine.api.RulesRequest
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Named
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedClass
+import org.junit.jupiter.params.provider.MethodSource
 import java.nio.file.Path
 import kotlin.io.path.Path
+import kotlin.io.path.name
 import kotlin.io.path.readText
+import kotlin.io.path.toPath
 import kotlin.io.path.writeText
 
-class DetektEngineIntegrationTest {
+@ParameterizedClass
+@MethodSource("engines")
+class DetektEngineIntegrationTest(private val engine: DetektEngine) {
 
-    private val engine: DetektEngine = EngineLoader.load(
-        Path(System.getProperty(DETEKT_RUNTIME_PROPERTY)),
-        DetektEngineIntegrationTest::class.java.classLoader,
-    )
+    companion object {
+
+        @JvmStatic
+        fun engines(): List<Named<DetektEngine>> {
+            val runtime = Path(System.getProperty(DETEKT_RUNTIME_PROPERTY))
+            return EngineLoader.releasesIn(runtime).map { release ->
+                val jars = EngineLoader.runtimeJars(runtime.resolve(release))
+                Named.of(release, EngineLoader.load(jars, DetektEngineIntegrationTest::class.java.classLoader))
+            }
+        }
+    }
 
     private val rulesJar = Path(System.getProperty("daetekt.test.rulesJar"))
 
@@ -49,6 +63,18 @@ class DetektEngineIntegrationTest {
     }
 
     @Test
+    fun analysisApiRuleReportsWhenAClasspathIsGiven() {
+        val stdlib = (engine.javaClass.classLoader as EngineClassLoader).urLs
+            .map { it.toURI().toPath() }
+            .single { it.name.matches(Regex("""kotlin-stdlib-\d.*\.jar""")) }
+
+        val outcome = engine.analyze(request(config = activateTestRules(), classpath = listOf(stdlib)))
+
+        assertThat(outcome.configProblem).isNull()
+        assertThat(outcome.findings.map { it.ruleId }).contains("FileMarker", "TypeResolvedFileMarker")
+    }
+
+    @Test
     fun builtInAnalysisApiRuleIsSkippedWithoutError() {
         val config = config(
             """
@@ -70,7 +96,15 @@ class DetektEngineIntegrationTest {
     fun manuallySuppressedBaselineEntryHidesFinding() {
         val config = activateTestRules()
         val baseline = dir.resolve("baseline.xml")
-        baseline.writeText("<?xml version=\"1.0\" ?>\n<SmellBaseline>\n<ManuallySuppressedIssues/>\n<CurrentIssues/>\n</SmellBaseline>\n")
+        baseline.writeText(
+            """
+            <?xml version="1.0" ?>
+            <SmellBaseline>
+            <ManuallySuppressedIssues/>
+            <CurrentIssues/>
+            </SmellBaseline>
+            """.trimIndent()
+        )
         val marker = engine.analyze(request(config = config)).findings.single { it.ruleId == "FileMarker" }
 
         engine.suppressInBaseline(baseline, marker.baselineId)
@@ -129,7 +163,8 @@ class DetektEngineIntegrationTest {
         val rules = engine.describeRules(rulesRequest()).associateBy { it.ruleId }
 
         assertThat(rules.getValue("FileMarker").custom).isTrue()
-        assertThat(rules.getValue("FileMarker").className).isEqualTo("io.gitlab.arturbosch.detekt.idea.testrules.FileMarker")
+        assertThat(rules.getValue("FileMarker").className)
+            .isEqualTo("io.gitlab.arturbosch.detekt.idea.testrules.FileMarker")
         assertThat(rules.getValue("MagicNumber").custom).isFalse()
     }
 
@@ -164,7 +199,8 @@ class DetektEngineIntegrationTest {
             """
         )
 
-        val options = engine.describeRules(rulesRequest(config)).single { it.ruleId == "MagicNumber" }.options.associateBy { it.name }
+        val magicNumber = engine.describeRules(rulesRequest(config)).single { it.ruleId == "MagicNumber" }
+        val options = magicNumber.options.associateBy { it.name }
 
         assertThat(options.getValue("ignoreHashCodeFunction").description).isNotBlank()
         assertThat(options.getValue("ignoreHashCodeFunction").defaultValue).isEqualTo("true")
@@ -243,6 +279,7 @@ class DetektEngineIntegrationTest {
         enableFormatting = false,
     )
 
+    @Suppress("LongParameterList")
     private fun request(
         content: String = "package demo\n\nclass Demo\n",
         relativePath: Path = Path("src/main/kotlin/Demo.kt"),
@@ -250,6 +287,7 @@ class DetektEngineIntegrationTest {
         baseline: Path? = null,
         enableFormatting: Boolean = false,
         autoCorrect: Boolean = false,
+        classpath: List<Path> = emptyList(),
     ) = AnalysisRequest(
         content = content,
         relativePath = relativePath,
@@ -264,5 +302,7 @@ class DetektEngineIntegrationTest {
         outputChannel = null,
         errorChannel = null,
         executor = null,
+        classpath = classpath,
+        jdkHome = Path(System.getProperty("java.home")).takeIf { classpath.isNotEmpty() },
     )
 }

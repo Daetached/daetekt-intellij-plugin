@@ -38,11 +38,11 @@ internal object DetektResults {
         val path = file.virtualFile?.path
         if (application.isUnitTestMode || path == null) return compute()
         val current = generation.get()
-        done[path]?.takeIf { it.stamp == stamp && it.generation == current }?.let { return it.annotations }
+        val cached = done[path]?.takeIf { it.stamp == stamp && it.generation == current }
+        if (cached != null) return cached.annotations
         val token = "$stamp:$current"
         wanted[path] = token
-        if (retryAfter[path].let { it != null && it > System.nanoTime() }) return DetektAnnotations.EMPTY
-        if (!inFlight.add(path)) return DetektAnnotations.EMPTY
+        if (isWaitingToRetry(path) || !inFlight.add(path)) return DetektAnnotations.EMPTY
         val queued = System.nanoTime()
         application.executeOnPooledThread {
             val started = System.nanoTime()
@@ -51,7 +51,7 @@ internal object DetektResults {
             running.decrementAndGet()
             inFlight.remove(path)
             val latest = wanted[path] == token
-            val retry = latest && annotations.retry && retries.merge(path, 1, Int::plus)!! <= MAX_RETRIES
+            val retry = latest && annotations.retry && hasRetriesLeft(path)
             DetektLog.info(
                 "annotate ${path.substringAfterLast('/')} wait=${(started - queued) / NANOS_PER_MILLI}ms " +
                     "run=${(System.nanoTime() - started) / NANOS_PER_MILLI}ms concurrent=$concurrent " +
@@ -64,7 +64,8 @@ internal object DetektResults {
             }
             if (retry) {
                 retryAfter[path] = System.nanoTime() + TimeUnit.SECONDS.toNanos(RETRY_DELAY_SECONDS)
-                AppExecutorUtil.getAppScheduledExecutorService().schedule(restart, RETRY_DELAY_SECONDS, TimeUnit.SECONDS)
+                AppExecutorUtil.getAppScheduledExecutorService()
+                    .schedule(restart, RETRY_DELAY_SECONDS, TimeUnit.SECONDS)
                 return@executeOnPooledThread
             }
             if (latest) {
@@ -77,4 +78,8 @@ internal object DetektResults {
         }
         return DetektAnnotations.EMPTY
     }
+
+    private fun isWaitingToRetry(path: String): Boolean = retryAfter[path]?.let { it > System.nanoTime() } == true
+
+    private fun hasRetriesLeft(path: String): Boolean = (retries.merge(path, 1, Int::plus) ?: 0) <= MAX_RETRIES
 }

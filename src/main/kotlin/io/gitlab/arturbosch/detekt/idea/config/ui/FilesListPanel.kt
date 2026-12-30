@@ -21,7 +21,7 @@ internal class FilesListPanel(
     private val project: Project,
     @DialogTitle private val fileChooserTitle: String,
     @Label private val fileChooserDescription: String,
-    private val descriptorProvider: () -> FileChooserDescriptor
+    private val descriptorProvider: () -> FileChooserDescriptor,
 ) {
 
     private val list = JBList(listModel).apply {

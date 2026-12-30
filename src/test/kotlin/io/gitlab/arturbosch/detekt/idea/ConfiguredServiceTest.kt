@@ -6,6 +6,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import kotlin.io.path.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createFile
 
@@ -97,5 +98,20 @@ class ConfiguredServiceTest : MockProjectTestCase() {
         assertThat(request.activateAllRules).isTrue()
         assertThat(request.buildUponDefaultConfig).isFalse()
         assertThat(request.autoCorrect).isTrue()
+    }
+
+    @Test
+    fun engineIsChosenByTheKotlinStdlibOnTheClasspath() {
+        val requested = mutableListOf<String?>()
+        val service = ConfiguredService(project) { kotlinVersion ->
+            requested += kotlinVersion
+            FakeDetektEngine()
+        }
+        val classpath = listOf(Path("kotlin-stdlib-jdk8-1.9.0.jar"), Path("kotlin-stdlib-2.5.20-Beta1.jar"))
+
+        service.execute("val x = 1", "Main.kt", autoCorrect = false, compile = CompileContext(classpath, null))
+        service.execute("val x = 1", "Main.kt", autoCorrect = false)
+
+        assertThat(requested).containsExactly("2.5.20-Beta1", null)
     }
 }

@@ -59,8 +59,8 @@ class ShowTimingsAction : DetektProjectAction() {
                 DetektLog.file.toString(),
             )
         }
-        Notification(NOTIFICATION_GROUP_ID, DetektBundle.message("detekt.timings.title"), content, NotificationType.INFORMATION)
-            .notify(project)
+        val title = DetektBundle.message("detekt.timings.title")
+        Notification(NOTIFICATION_GROUP_ID, title, content, NotificationType.INFORMATION).notify(project)
     }
 }
 

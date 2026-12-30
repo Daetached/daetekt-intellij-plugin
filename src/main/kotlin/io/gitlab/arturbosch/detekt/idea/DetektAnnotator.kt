@@ -10,8 +10,8 @@ import com.intellij.psi.PsiFile
 import io.gitlab.arturbosch.detekt.idea.config.DetektPluginSettings
 import io.gitlab.arturbosch.detekt.idea.engine.api.EngineFinding
 import io.gitlab.arturbosch.detekt.idea.engine.api.EngineSeverity
-import io.gitlab.arturbosch.detekt.idea.engine.api.KTLINT_RULE_SET_ID
 import io.gitlab.arturbosch.detekt.idea.engine.api.FixTemplate
+import io.gitlab.arturbosch.detekt.idea.engine.api.KTLINT_RULE_SET_ID
 import io.gitlab.arturbosch.detekt.idea.intention.AddToBaselineAction
 import io.gitlab.arturbosch.detekt.idea.intention.ApplyFixTemplateAction
 import io.gitlab.arturbosch.detekt.idea.intention.AutoCorrectIntention
@@ -85,7 +85,8 @@ class DetektAnnotator : ExternalAnnotator<PsiFile, DetektAnnotations>() {
             val severity = highlightSeverity(finding.severity, hasCustomConfig, settings.treatAsErrors)
             val annotationBuilder = holder.newAnnotation(severity, message).range(textRange)
 
-            if (textRange == file.textRange) {
+            val fileLevel = textRange == file.textRange
+            if (fileLevel) {
                 annotationBuilder.fileLevel()
             }
 
@@ -95,7 +96,7 @@ class DetektAnnotator : ExternalAnnotator<PsiFile, DetektAnnotations>() {
             }
             annotationBuilder.withFix(AutoCorrectIntention(finding))
             annotationBuilder.withFix(AutoCorrectIntention())
-            annotationBuilder.withFix(SuppressWithAnnotationAction(finding.ruleId, textRange.startOffset, textRange == file.textRange))
+            annotationBuilder.withFix(SuppressWithAnnotationAction(finding.ruleId, textRange.startOffset, fileLevel))
             if (finding.ruleSetId != KTLINT_RULE_SET_ID) {
                 annotationBuilder.withFix(AddToBaselineAction(finding))
             }
@@ -105,7 +106,11 @@ class DetektAnnotator : ExternalAnnotator<PsiFile, DetektAnnotations>() {
     }
 }
 
-internal fun highlightSeverity(severity: EngineSeverity, hasCustomConfig: Boolean, treatAsError: Boolean): HighlightSeverity {
+internal fun highlightSeverity(
+    severity: EngineSeverity,
+    hasCustomConfig: Boolean,
+    treatAsError: Boolean,
+): HighlightSeverity {
     if (treatAsError) {
         return HighlightSeverity.ERROR
     }

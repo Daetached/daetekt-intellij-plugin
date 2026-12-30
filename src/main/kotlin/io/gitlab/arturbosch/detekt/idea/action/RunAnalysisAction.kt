@@ -37,11 +37,13 @@ class RunAnalysisAction : AnAction(PluginUtils.pluginIcon()) {
         }
 
         val project = e.project ?: return
-        val psiFiles = ApplicationManager.getApplication().runReadAction(Computable<List<PsiFile>> {
-            findAllFilesRecursively(selectedFiles)
-                .mapNotNull { PsiManager.getInstance(project).findFile(it) }
-                .filter { it.language.id == KOTLIN_LANGUAGE_ID }
-        })
+        val psiFiles = ApplicationManager.getApplication().runReadAction(
+            Computable<List<PsiFile>> {
+                findAllFilesRecursively(selectedFiles)
+                    .mapNotNull { PsiManager.getInstance(project).findFile(it) }
+                    .filter { it.language.id == KOTLIN_LANGUAGE_ID }
+            }
+        )
 
         val job = object : Task.Backgroundable(project, DetektBundle.message("detekt.analysis.run"), true) {
             override fun run(indicator: ProgressIndicator) {

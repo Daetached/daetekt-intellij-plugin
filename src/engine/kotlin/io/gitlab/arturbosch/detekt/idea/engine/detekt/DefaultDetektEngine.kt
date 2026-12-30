@@ -27,6 +27,8 @@ import io.gitlab.arturbosch.detekt.idea.engine.api.RuleDescription
 import io.gitlab.arturbosch.detekt.idea.engine.api.RuleExample
 import io.gitlab.arturbosch.detekt.idea.engine.api.RuleOption
 import io.gitlab.arturbosch.detekt.idea.engine.api.RulesRequest
+import org.snakeyaml.engine.v2.api.Load
+import org.snakeyaml.engine.v2.api.LoadSettings
 import java.net.URLClassLoader
 import java.nio.file.Files
 import java.nio.file.Path
@@ -36,8 +38,6 @@ import kotlin.io.path.createParentDirectories
 import kotlin.io.path.name
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
-import org.snakeyaml.engine.v2.api.Load
-import org.snakeyaml.engine.v2.api.LoadSettings
 
 class DefaultDetektEngine : DetektEngine {
 
@@ -52,7 +52,10 @@ class DefaultDetektEngine : DetektEngine {
             val result = withEngineContext { provider.get(spec(request, workspace, mirror)).run() }
             when (val error = result.error) {
                 null -> Unit
-                is InvalidConfig -> return AnalysisOutcome(emptyList(), null, error.message ?: "Invalid detekt configuration.", null, false)
+                is InvalidConfig -> {
+                    val problem = error.message ?: "Invalid detekt configuration."
+                    return AnalysisOutcome(emptyList(), null, problem, null, false)
+                }
                 is UnexpectedError -> throw error.cause
                 else -> throw error
             }
@@ -76,7 +79,10 @@ class DefaultDetektEngine : DetektEngine {
                     .asReversed()
                 val bundled = listOfNotNull(bundledDefaults())
                 ServiceLoader.load(RuleSetProvider::class.java, loader)
-                    .flatMap { provider -> provider.describe(provider.javaClass.classLoader === loader, userLayers, bundled, request) }
+                    .flatMap { provider ->
+                        val custom = provider.javaClass.classLoader === loader
+                        provider.describe(custom, userLayers, bundled, request)
+                    }
                     .sortedWith(compareBy({ it.ruleSetId }, { it.ruleId }))
             }
         }
@@ -92,7 +98,8 @@ class DefaultDetektEngine : DetektEngine {
         val ruleSet = runCatching { instance() }.getOrElse { return emptyList() }
         val ruleSetId = ruleSet.id.value
         val defaults = listOfNotNull(packagedYaml(location, PACKAGED_CONFIG)) + bundled
-        val effective = if (request.buildUponDefaultConfig || userLayers.isEmpty()) userLayers + defaults else userLayers
+        val useDefaults = request.buildUponDefaultConfig || userLayers.isEmpty()
+        val effective = if (useDefaults) userLayers + defaults else userLayers
         val ruleSetActive = effective.lookup(ruleSetId, Config.ACTIVE_KEY) != false &&
             (request.enableFormatting || ruleSetId != KTLINT_RULE_SET_ID)
         val docs = packagedYaml(location, PACKAGED_DOCS).orEmpty()
@@ -163,8 +170,8 @@ class DefaultDetektEngine : DetektEngine {
     private fun propertyName(method: String): String? {
         if (!method.endsWith(ANNOTATIONS_SUFFIX)) return null
         val base = method.removeSuffix(ANNOTATIONS_SUFFIX)
-        if (!base.startsWith("get") || base.length == 3) return base
-        return base.removePrefix("get").replaceFirstChar { it.lowercaseChar() }
+        if (!base.startsWith(GETTER_PREFIX) || base == GETTER_PREFIX) return base
+        return base.removePrefix(GETTER_PREFIX).replaceFirstChar { it.lowercaseChar() }
     }
 
     private fun render(value: Any?): String = when (value) {
@@ -191,7 +198,9 @@ class DefaultDetektEngine : DetektEngine {
         if (!Files.isRegularFile(location)) return null
         return runCatching {
             JarFile(location.toFile()).use { jar ->
-                jar.getJarEntry(entryName)?.let { entry -> jar.getInputStream(entry).bufferedReader().use { yaml(it.readText()) } }
+                jar.getJarEntry(entryName)
+                    ?.let { entry -> jar.getInputStream(entry).bufferedReader().use { it.readText() } }
+                    ?.let { yaml(it) }
             }
         }.getOrNull()
     }
@@ -200,7 +209,8 @@ class DefaultDetektEngine : DetektEngine {
         runCatching { Load(LoadSettings.builder().build()).loadFromString(text) as? Map<*, *> }.getOrNull()
 
     override fun loadFixTemplates(path: Path): Map<String, List<FixTemplate>> {
-        val root = Load(LoadSettings.builder().build()).loadFromString(path.readText()) as? Map<*, *> ?: return emptyMap()
+        val root = Load(LoadSettings.builder().build()).loadFromString(path.readText()) as? Map<*, *>
+            ?: return emptyMap()
         return root.entries.associate { (ruleId, templates) ->
             ruleId.toString() to (templates as? List<*>).orEmpty().mapNotNull { it.toFixTemplate() }
         }
@@ -216,7 +226,8 @@ class DefaultDetektEngine : DetektEngine {
         withEngineContext {
             val baselines = BaselineProvider.load()
             val current = baselines.read(baseline)
-            baselines.write(baseline, baselines.of(current.manuallySuppressedIssues + baselineId, current.currentIssues))
+            val suppressed = current.manuallySuppressedIssues + baselineId
+            baselines.write(baseline, baselines.of(suppressed, current.currentIssues))
         }
     }
 
@@ -224,7 +235,7 @@ class DefaultDetektEngine : DetektEngine {
         project {
             basePath = workspace
             inputPaths = listOf(mirror)
-            analysisMode = if (request.classpath.isEmpty()) AnalysisMode.light else AnalysisMode.full
+            analysisMode = if (request.classpath.isEmpty()) AnalysisMode.Light else AnalysisMode.Full
         }
         compiler {
             classpath = request.classpath
@@ -242,7 +253,11 @@ class DefaultDetektEngine : DetektEngine {
         }
         config {
             useDefaultConfig = request.buildUponDefaultConfig
-            configPaths = if (request.enableFormatting) request.configPaths else request.configPaths + listOf(formattingOff(workspace))
+            configPaths = if (request.enableFormatting) {
+                request.configPaths
+            } else {
+                request.configPaths + listOf(formattingOff(workspace))
+            }
         }
         baseline {
             path = request.baseline
@@ -252,6 +267,7 @@ class DefaultDetektEngine : DetektEngine {
         }
         execution {
             executorService = request.executor
+            validateClasspath = false
         }
         logging {
             debug = request.debug
@@ -279,6 +295,7 @@ private const val DEFAULT_CONFIG = "default-detekt-config.yml"
 private const val PACKAGED_CONFIG = "config/config.yml"
 private const val PACKAGED_DOCS = "META-INF/daetekt/rules.yml"
 private const val ANNOTATIONS_SUFFIX = "\$annotations"
+private const val GETTER_PREFIX = "get"
 
 private object Silent : Appendable {
 

@@ -5,6 +5,7 @@ import io.gitlab.arturbosch.detekt.idea.engine.api.RuleDescription
 import io.gitlab.arturbosch.detekt.idea.engine.api.RuleExample
 import java.awt.Color
 
+@Suppress("LongParameterList")
 internal class RulesTheme(
     val dark: Boolean,
     val background: Color,
@@ -35,13 +36,15 @@ internal fun rulesPage(
     message: String? = null,
     initial: String? = null,
 ): String = buildString {
-    append("<!DOCTYPE html><html data-theme=\"").append(if (theme.dark) "dark" else "light").append("\"><head><meta charset=\"utf-8\"><style>")
+    val scheme = if (theme.dark) "dark" else "light"
+    append("""<!DOCTYPE html><html data-theme="$scheme"><head><meta charset="utf-8"><style>""")
     append(variables(theme))
     append(resource("rules.css"))
     append("</style></head><body><div id=\"app\"></div><script>")
     append("const RULES = ").append(json(rules.map { it.toJson() }).scriptSafe()).append(";\n")
     append("const MESSAGE = ").append(json(message).scriptSafe()).append(";\n")
-    append("const INITIAL = (() => { try { return JSON.parse(").append(json(initial).scriptSafe()).append("); } catch (e) { return null; } })();\n")
+    append("const INITIAL = (() => { try { return JSON.parse(").append(json(initial).scriptSafe())
+    append("); } catch (e) { return null; } })();\n")
     append("function bridge(message) {\n").append(bridge).append("\n}\n")
     append(resource("rules.js"))
     append("</script></body></html>")
@@ -128,6 +131,11 @@ private fun StringBuilder.appendJson(value: Any?) {
     }
 }
 
+private const val HEX_RADIX = 16
+private const val UNICODE_ESCAPE_DIGITS = 4
+
+private fun Char.unicodeEscape(): String = "\\u" + code.toString(HEX_RADIX).padStart(UNICODE_ESCAPE_DIGITS, '0')
+
 private fun StringBuilder.appendJsonString(text: String) {
     append('"')
     for (char in text) {
@@ -137,7 +145,7 @@ private fun StringBuilder.appendJsonString(text: String) {
             char == '\n' -> append("\\n")
             char == '\r' -> append("\\r")
             char == '\t' -> append("\\t")
-            char < ' ' || char == ' ' || char == ' ' -> append("\\u").append(char.code.toString(16).padStart(4, '0'))
+            char < ' ' || char == ' ' || char == ' ' -> append(char.unicodeEscape())
             else -> append(char)
         }
     }

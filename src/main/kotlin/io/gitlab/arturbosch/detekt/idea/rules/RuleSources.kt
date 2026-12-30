@@ -35,7 +35,7 @@ private fun locate(project: Project, classNames: Set<String>): Map<String, RuleS
     val scopes = listOf(GlobalSearchScope.projectScope(project), GlobalSearchScope.allScope(project))
     return classNames.map(::ClassTarget).mapNotNull { target ->
         scopes.asSequence()
-            .flatMap { scope -> target.fileNames.asSequence().flatMap { FilenameIndex.getVirtualFilesByName(it, scope).asSequence() } }
+            .flatMap { scope -> target.filesIn(scope) }
             .firstNotNullOfOrNull { file -> loadText(file)?.let { target.find(file, it) } }
             ?.let { target.className to it }
     }.toMap()
@@ -50,7 +50,10 @@ private class ClassTarget(val className: String) {
     private val simpleName = className.substringAfterLast('.').substringAfterLast('$')
     private val declaration = Regex("""\b(?:class|object|interface)\s+${Regex.escape(simpleName)}\b""")
 
-    val fileNames = topLevel.substringAfterLast('.').let { listOf("$it.kt", "$it.java") }
+    private val fileNames = topLevel.substringAfterLast('.').let { listOf("$it.kt", "$it.java") }
+
+    fun filesIn(scope: GlobalSearchScope): Sequence<VirtualFile> =
+        fileNames.asSequence().flatMap { FilenameIndex.getVirtualFilesByName(it, scope).asSequence() }
 
     fun find(file: VirtualFile, text: String): RuleSource? {
         if (!text.contains(simpleName) || packageOf(text) != packageName) return null
@@ -64,10 +67,14 @@ private class ClassTarget(val className: String) {
 
 private val PACKAGE = Regex("""^\s*package\s+([\w.`]+)""", RegexOption.MULTILINE)
 private val ANNOTATION = Regex("""@[\w.:]+(?:\([^)]*\))?""")
-private val MODIFIERS = Regex("""\b(?:public|internal|private|protected|open|abstract|sealed|data|final|inner|annotation|enum|value|expect|actual)\b""")
+private val MODIFIERS = Regex(
+    """\b(?:public|internal|private|protected|open|abstract|sealed|data|final|inner""" +
+        """|annotation|enum|value|expect|actual)\b"""
+)
 private val NONCOMPLIANT = Regex("""<noncompliant>(.*?)</noncompliant>""", RegexOption.DOT_MATCHES_ALL)
 private val COMPLIANT = Regex("""<compliant>(.*?)</compliant>""", RegexOption.DOT_MATCHES_ALL)
 private val BLANK_RUNS = Regex("""\n{3,}""")
+private const val KDOC_START = "/**"
 
 private fun packageOf(text: String): String = PACKAGE.find(text)?.groupValues?.get(1)?.replace("`", "").orEmpty()
 
@@ -76,9 +83,9 @@ private fun kdocBefore(text: String, declarationStart: Int): String? {
     if (end < 0) return null
     val residue = text.substring(end + 2, declarationStart).replace(ANNOTATION, "").replace(MODIFIERS, "")
     if (residue.isNotBlank()) return null
-    val start = text.lastIndexOf("/**", end)
+    val start = text.lastIndexOf(KDOC_START, end)
     if (start < 0) return null
-    return text.substring(start + 3, end).lines().joinToString("\n") { line ->
+    return text.substring(start + KDOC_START.length, end).lines().joinToString("\n") { line ->
         val trimmed = line.trimStart()
         if (trimmed.startsWith("*")) trimmed.drop(1).removePrefix(" ") else trimmed
     }.trim()

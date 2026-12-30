@@ -44,7 +44,14 @@ internal object DetektLog {
 
 internal object DetektMetrics {
 
-    class Summary(val runs: Long, val failures: Long, val window: Int, val median: Long, val p95: Long, val slowest: Long)
+    class Summary(
+        val runs: Long,
+        val failures: Long,
+        val window: Int,
+        val median: Long,
+        val p95: Long,
+        val slowest: Long,
+    )
 
     private val durations = ArrayDeque<Long>()
     private var runs = 0L

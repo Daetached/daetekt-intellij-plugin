@@ -50,7 +50,13 @@ class AutoCorrectAction : AnAction(PluginUtils.pluginIcon()) {
             .getOrThrow()
     }
 
-    internal fun runAction(project: Project, psiFile: PsiFile, only: RuleRef? = null, pass: Int = 1, undoGroup: String = "daetekt.autoCorrect.${System.nanoTime()}") {
+    internal fun runAction(
+        project: Project,
+        psiFile: PsiFile,
+        only: RuleRef? = null,
+        pass: Int = 1,
+        undoGroup: String = "daetekt.autoCorrect.${System.nanoTime()}",
+    ) {
         val documents = PsiDocumentManager.getInstance(project)
         val document = documents.getDocument(psiFile) ?: return
         documents.commitDocument(document)
@@ -59,6 +65,10 @@ class AutoCorrectAction : AnAction(PluginUtils.pluginIcon()) {
         object : Task.Backgroundable(project, title, true) {
             override fun run(indicator: ProgressIndicator) {
                 indicator.text = DetektBundle.message("detekt.actions.autoCorrectPass", pass)
+                correct()
+            }
+
+            private fun correct() {
                 val service = ConfiguredService(project)
                 val problems = service.validate()
                 if (problems.isNotEmpty()) {
@@ -74,8 +84,14 @@ class AutoCorrectAction : AnAction(PluginUtils.pluginIcon()) {
                 val corrected = outcome.correctedContent
                 if (corrected == null) {
                     if (only != null && pass == 1) {
-                        val stillReported = outcome.findings.any { it.ruleId == only.ruleId && (only.line == null || it.line == only.line) }
-                        val key = if (stillReported) "detekt.actions.autoCorrectDeclined" else "detekt.actions.autoCorrectNotReported"
+                        val stillReported = outcome.findings.any {
+                            it.ruleId == only.ruleId && (only.line == null || it.line == only.line)
+                        }
+                        val key = if (stillReported) {
+                            "detekt.actions.autoCorrectDeclined"
+                        } else {
+                            "detekt.actions.autoCorrectNotReported"
+                        }
                         showNotification(title, DetektBundle.message(key, only.ruleId, only.line ?: "-"), project)
                     }
                     return
@@ -101,6 +117,8 @@ internal fun replaceChangedRange(document: Document, corrected: String) {
     var prefix = 0
     while (prefix < limit && current[prefix] == corrected[prefix]) prefix++
     var suffix = 0
-    while (suffix < limit - prefix && current[current.length - 1 - suffix] == corrected[corrected.length - 1 - suffix]) suffix++
+    while (suffix < limit - prefix && current[current.lastIndex - suffix] == corrected[corrected.lastIndex - suffix]) {
+        suffix++
+    }
     document.replaceString(prefix, current.length - suffix, corrected.subSequence(prefix, corrected.length - suffix))
 }

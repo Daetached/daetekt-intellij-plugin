@@ -3,11 +3,11 @@ package io.gitlab.arturbosch.detekt.idea.intention
 import com.intellij.codeInsight.intention.IntentionAction
 import com.intellij.codeInsight.intention.PriorityAction
 import com.intellij.codeInsight.intention.preview.IntentionPreviewInfo
-import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.psi.PsiFile
 import io.gitlab.arturbosch.detekt.idea.ConfiguredService
 import io.gitlab.arturbosch.detekt.idea.DETEKT
@@ -28,10 +28,11 @@ class AddToBaselineAction(private val finding: EngineFinding) : IntentionAction,
     override fun getText(): String = DetektBundle.message("detekt.actions.addToBaseline", finding.ruleId)
 
     override fun generatePreview(project: Project, editor: Editor, file: PsiFile): IntentionPreviewInfo {
-        val baseline = absoluteBaselinePath(project, project.service<DetektPluginSettings>()) ?: return IntentionPreviewInfo.EMPTY
-        return IntentionPreviewInfo.Html(
-            HtmlChunk.text(DetektBundle.message("detekt.actions.baselinePreview", finding.baselineId, baseline.fileName.toString()))
-        )
+        val baseline = absoluteBaselinePath(project, project.service<DetektPluginSettings>())
+            ?: return IntentionPreviewInfo.EMPTY
+        val name = baseline.fileName.toString()
+        val text = DetektBundle.message("detekt.actions.baselinePreview", finding.baselineId, name)
+        return IntentionPreviewInfo.Html(HtmlChunk.text(text))
     }
 
     override fun getFamilyName(): String = DETEKT

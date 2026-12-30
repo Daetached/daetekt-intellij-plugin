@@ -35,7 +35,7 @@ class DetektGradleResolver : AbstractProjectResolverExtension() {
     }
 }
 
-class DetektSourcesDataService : AbstractProjectDataService<DetektSourcesData, Void>() {
+class DetektSourcesDataService : AbstractProjectDataService<DetektSourcesData, Unit>() {
 
     override fun getTargetDataKey(): Key<DetektSourcesData> = DETEKT_SOURCES_KEY
 

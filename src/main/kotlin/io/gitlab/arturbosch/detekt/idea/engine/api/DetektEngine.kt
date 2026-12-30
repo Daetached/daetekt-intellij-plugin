@@ -30,6 +30,7 @@ class RulesRequest(
     val enableFormatting: Boolean,
 )
 
+@Suppress("LongParameterList")
 class RuleDescription(
     val ruleSetId: String,
     val ruleId: String,
@@ -60,6 +61,7 @@ class RuleOption(
     val configuredValue: String?,
 )
 
+@Suppress("LongParameterList")
 class AnalysisRequest(
     val content: String,
     val relativePath: Path,
@@ -93,6 +95,7 @@ class AnalysisOutcome(
     }
 }
 
+@Suppress("LongParameterList")
 class EngineFinding(
     val ruleId: String,
     val ruleSetId: String,

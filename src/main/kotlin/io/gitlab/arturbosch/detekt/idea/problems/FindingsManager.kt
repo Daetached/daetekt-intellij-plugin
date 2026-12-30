@@ -29,7 +29,7 @@ class FindingsManager : Disposable {
 
     fun getAllFindingsSize(): Int = state.values.fold(0) { acc, cur -> acc + cur.size }
 
-    fun getFindings(file: VirtualFile): List<EngineFinding> = state[file]?.toList() ?: emptyList()
+    fun getFindings(file: VirtualFile): List<EngineFinding> = state[file]?.toList().orEmpty()
 
     fun getAnalyzedFiles(): Collection<VirtualFile> = state.keys.toList()
 

@@ -2,8 +2,6 @@ package io.gitlab.arturbosch.detekt.idea.intention
 
 import io.gitlab.arturbosch.detekt.idea.engine.api.FixTemplate
 
-internal class TemplateEdit(val start: Int, val end: Int, val original: String, val replacement: String)
-
 internal fun FixTemplate.editWithin(text: CharSequence, start: Int, end: Int): TemplateEdit? {
     if (start < 0 || end > text.length || start >= end) return null
     val index = text.subSequence(start, end).toString().indexOf(find, ignoreCase = ignoreCase)
@@ -19,3 +17,5 @@ internal fun matchCase(original: String, replacement: String): String = when {
     original.first().isLowerCase() -> replacement.replaceFirstChar { it.lowercaseChar() }
     else -> replacement
 }
+
+internal class TemplateEdit(val start: Int, val end: Int, val original: String, val replacement: String)

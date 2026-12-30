@@ -1,7 +1,6 @@
 package io.gitlab.arturbosch.detekt.idea
 
 import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.util.Computable
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.progress.ProcessCanceledException
@@ -12,6 +11,7 @@ import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.openapi.roots.OrderEnumerator
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.roots.ProjectRootManager
+import com.intellij.openapi.util.Computable
 import com.intellij.psi.PsiFile
 import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
@@ -31,8 +31,8 @@ import io.gitlab.arturbosch.detekt.idea.util.SimpleAppendable
 import io.gitlab.arturbosch.detekt.idea.util.absoluteBaselinePath
 import java.io.File
 import java.io.FileNotFoundException
-import java.nio.file.NoSuchFileException
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.concurrent.Callable
@@ -42,6 +42,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.io.path.Path
 import kotlin.io.path.exists
+import kotlin.io.path.name
 
 private const val CLASSPATH_RACE_ATTEMPTS = 2
 private const val CLASSPATH_RACE_PAUSE_MILLIS = 2000L
@@ -69,12 +70,11 @@ internal fun analysisRelativePath(projectDir: Path?, input: Path): Path {
 
 class ConfiguredService(
     private val project: Project,
-    engineProvider: () -> DetektEngine = { EngineLoader.engine },
+    private val engineFor: (String?) -> DetektEngine = EngineLoader::engineFor,
 ) {
 
     constructor(project: Project, engine: DetektEngine) : this(project, { engine })
 
-    private val engine by lazy(engineProvider)
     private val logger = logger<ConfiguredService>()
     private val settings = project.service<DetektPluginSettings>()
 
@@ -134,25 +134,27 @@ class ConfiguredService(
         )
     }
 
-    private fun compileContext(file: PsiFile): CompileContext =
-        ApplicationManager.getApplication().runReadAction(Computable {
-            val virtualFile = file.virtualFile
-            val module = virtualFile?.let { project.getService(ProjectFileIndex::class.java)?.getModuleForFile(it) }
-            if (module == null) {
-                CompileContext.NONE
-            } else {
-                CachedValuesManager.getManager(project).getCachedValue(module) {
-                    CachedValueProvider.Result.create(
-                        CompileContext(
-                            classpath = OrderEnumerator.orderEntries(module).recursively().withoutSdk().classes()
-                                .pathsList.pathList.map { Path(it) }.filter { Files.exists(it) },
-                            jdkHome = ModuleRootManager.getInstance(module).sdk?.homePath?.let { Path(it) },
-                        ),
-                        ProjectRootManager.getInstance(project),
-                    )
-                }
+    private fun <T> readAction(block: () -> T): T =
+        ApplicationManager.getApplication().runReadAction(Computable(block))
+
+    private fun compileContext(file: PsiFile): CompileContext = readAction {
+        val virtualFile = file.virtualFile
+        val module = virtualFile?.let { project.getService(ProjectFileIndex::class.java)?.getModuleForFile(it) }
+        if (module == null) {
+            CompileContext.NONE
+        } else {
+            CachedValuesManager.getManager(project).getCachedValue(module) {
+                CachedValueProvider.Result.create(
+                    CompileContext(
+                        classpath = OrderEnumerator.orderEntries(module).recursively().withoutSdk().classes()
+                            .pathsList.pathList.map { Path(it) }.filter { Files.exists(it) },
+                        jdkHome = ModuleRootManager.getInstance(module).sdk?.homePath?.let { Path(it) },
+                    ),
+                    ProjectRootManager.getInstance(project),
+                )
             }
-        })
+        }
+    }
 
     private fun configPaths(): List<Path> =
         settings.configurationFilePaths
@@ -183,7 +185,7 @@ class ConfiguredService(
 
     private fun baseline(): Path? = absoluteBaselinePath(project, settings)
 
-    fun describeRules(): List<RuleDescription> = engine.describeRules(
+    fun describeRules(): List<RuleDescription> = engineFor(null).describeRules(
         RulesRequest(
             pluginPaths = pluginPaths(),
             configPaths = configPaths(),
@@ -198,7 +200,7 @@ class ConfiguredService(
         if (path == null || !Files.isRegularFile(path)) return emptyMap()
         val stamp = runCatching { Files.getLastModifiedTime(path).toMillis() }.getOrDefault(0L)
         templateCache.get()?.takeIf { it.path == path && it.stamp == stamp }?.let { return it.templates }
-        val templates = runCatching { engine.loadFixTemplates(path) }
+        val templates = runCatching { engineFor(null).loadFixTemplates(path) }
             .onFailure { logger.warn("Could not read fix templates from $path", it) }
             .getOrDefault(emptyMap())
         templateCache.set(CachedTemplates(path, stamp, templates))
@@ -206,10 +208,15 @@ class ConfiguredService(
     }
 
     fun suppressInBaseline(baselineId: String) {
-        engine.suppressInBaseline(requireNotNull(baseline()), baselineId)
+        engineFor(null).suppressInBaseline(requireNotNull(baseline()), baselineId)
     }
 
-    fun execute(file: PsiFile, autoCorrect: Boolean, only: RuleRef? = null, providedContent: String? = null): AnalysisOutcome {
+    fun execute(
+        file: PsiFile,
+        autoCorrect: Boolean,
+        only: RuleRef? = null,
+        providedContent: String? = null,
+    ): AnalysisOutcome {
         val timing = RunTiming(file.virtualFile?.name.orEmpty(), autoCorrect, only?.ruleId)
         return runCatching { execute(file, autoCorrect, only, providedContent, timing) }
             .onSuccess(timing::finish)
@@ -232,14 +239,16 @@ class ConfiguredService(
             ?: return AnalysisOutcome.EMPTY
         if (!Files.isRegularFile(Path(pathToAnalyze))) return AnalysisOutcome.EMPTY
         val sourceRoot = {
-            ApplicationManager.getApplication().runReadAction(Computable {
-                file.virtualFile?.let { project.getService(ProjectFileIndex::class.java)?.getSourceRootForFile(it) }?.canonicalPath
-            })?.let(::Path)
+            readAction {
+                file.virtualFile
+                    ?.let { project.getService(ProjectFileIndex::class.java)?.getSourceRootForFile(it) }
+                    ?.canonicalPath
+            }?.let(::Path)
         }
         if (!DetektSources.getInstance(project).includes(Path(pathToAnalyze), sourceRoot)) {
             return failed(DetektBundle.message("detekt.analysis.outsideSources"))
         }
-        val content = providedContent ?: runCatching { ApplicationManager.getApplication().runReadAction(Computable { file.text }) }
+        val content = providedContent ?: runCatching { readAction { file.text } }
             .onFailure {
                 logErrorIfAllowed(
                     it,
@@ -249,19 +258,30 @@ class ConfiguredService(
             .getOrThrow()
         val compile = compileContext(file)
         timing.prepared(compile.classpath.size)
-        repeat(CLASSPATH_RACE_ATTEMPTS) { attempt ->
-            timing.attempts = attempt + 1
-            if (attempt > 0) TimeUnit.MILLISECONDS.sleep(CLASSPATH_RACE_PAUSE_MILLIS)
-            val result = runCatching { execute(content, pathToAnalyze, autoCorrect, compile, only) }
-            val error = result.exceptionOrNull() ?: return result.getOrThrow()
-            if (error is ProcessCanceledException) throw error
-            if (!error.touchesClasspath(compile)) {
-                logErrorIfAllowed(error, "Unexpected error while running detekt analysis")
-                return failed(DetektBundle.message("detekt.analysis.failed", error.rootMessage()))
-            }
-            DetektLog.warn("run ${attempt + 1} hit a classpath file that changed during analysis: ${error.rootMessage()}")
+        for (attempt in 1..CLASSPATH_RACE_ATTEMPTS) {
+            timing.attempts = attempt
+            if (attempt > 1) TimeUnit.MILLISECONDS.sleep(CLASSPATH_RACE_PAUSE_MILLIS)
+            executeUnlessRaced(content, pathToAnalyze, autoCorrect, compile, only)?.let { return it }
         }
         return failed(DetektBundle.message("detekt.analysis.classpathChanged"), retryable = true)
+    }
+
+    private fun executeUnlessRaced(
+        content: String,
+        path: String,
+        autoCorrect: Boolean,
+        compile: CompileContext,
+        only: RuleRef?,
+    ): AnalysisOutcome? {
+        val result = runCatching { execute(content, path, autoCorrect, compile, only) }
+        val error = result.exceptionOrNull() ?: return result.getOrThrow()
+        if (error is ProcessCanceledException) throw error
+        if (error.touchesClasspath(compile)) {
+            DetektLog.warn("a classpath file changed during analysis of $path: ${error.rootMessage()}")
+            return null
+        }
+        logErrorIfAllowed(error, "Unexpected error while running detekt analysis")
+        return failed(DetektBundle.message("detekt.analysis.failed", error.rootMessage()))
     }
 
     private fun failed(reason: String, retryable: Boolean = false) =
@@ -276,9 +296,11 @@ class ConfiguredService(
         val key = "$path|${only?.ruleSetId}:${only?.ruleId}|${content.length}|${content.hashCode()}"
         if (previewCache.size > PREVIEW_CACHE_LIMIT) previewCache.clear()
         val future = previewCache.computeIfAbsent(key) {
-            ApplicationManager.getApplication().executeOnPooledThread(Callable {
-                runCatching { execute(content, path, true, compile, only).correctedContent }.getOrNull()
-            })
+            ApplicationManager.getApplication().executeOnPooledThread(
+                Callable {
+                    runCatching { execute(content, path, true, compile, only).correctedContent }.getOrNull()
+                }
+            )
         }
         return ProgressIndicatorUtils.awaitWithCheckCanceled(future)
     }
@@ -287,7 +309,9 @@ class ConfiguredService(
         generateSequence(this) { it.cause }.any { error ->
             val missing = ((error as? NoSuchFileException)?.file ?: (error as? FileNotFoundException)?.message)
                 ?.replace('/', '\\')
-            missing != null && compile.classpath.any { missing.startsWith(it.toString().replace('/', '\\'), ignoreCase = true) }
+            missing != null && compile.classpath.any {
+                missing.startsWith(it.toString().replace('/', '\\'), ignoreCase = true)
+            }
         }
 
     private fun logErrorIfAllowed(error: Throwable, message: String) {
@@ -303,14 +327,20 @@ class ConfiguredService(
         autoCorrect: Boolean,
         compile: CompileContext = CompileContext.NONE,
         only: RuleRef? = null,
-    ): AnalysisOutcome = engine.analyze(request(fileContent, filename, autoCorrect, compile, only))
+    ): AnalysisOutcome =
+        engineFor(compile.kotlinVersion).analyze(request(fileContent, filename, autoCorrect, compile, only))
 }
 
 private class CachedTemplates(val path: Path, val stamp: Long, val templates: Map<String, List<FixTemplate>>)
 
 private val templateCache = AtomicReference<CachedTemplates?>()
 
+private val STDLIB_JAR = Regex("""kotlin-stdlib-(\d+\.\d+\.\d+.*)\.jar""")
+
 class CompileContext(val classpath: List<Path>, val jdkHome: Path?) {
+
+    val kotlinVersion: String? =
+        classpath.firstNotNullOfOrNull { STDLIB_JAR.matchEntire(it.name)?.groupValues?.get(1) }
 
     companion object {
         val NONE = CompileContext(emptyList(), null)
