@@ -12,6 +12,7 @@ import com.intellij.openapi.vfs.LocalFileSystem
 import io.gitlab.arturbosch.detekt.idea.DetektBundle
 import io.gitlab.arturbosch.detekt.idea.NOTIFICATION_GROUP_ID
 import io.gitlab.arturbosch.detekt.idea.config.DetektConfig
+import io.gitlab.arturbosch.detekt.idea.engine.EngineInstaller
 import io.gitlab.arturbosch.detekt.idea.util.DetektLog
 import io.gitlab.arturbosch.detekt.idea.util.DetektMetrics
 import io.gitlab.arturbosch.detekt.idea.util.clearShownProblems
@@ -36,6 +37,7 @@ class RestartAnalysisAction : DetektProjectAction() {
 
     override fun perform(project: Project) {
         clearShownProblems(project)
+        EngineInstaller.retryFailed()
         restartAnalysis(project)
         DetektLog.info("analysis restarted from the menu")
     }

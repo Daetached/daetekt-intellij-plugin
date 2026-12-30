@@ -17,14 +17,13 @@ class EngineRuntimeTest {
     @TempDir
     lateinit var dir: Path
 
-    private val bundled by lazy { dir.resolve("2.5.0").createDirectories() }
     private val release by lazy { dir.resolve("2.5.20-Beta1").createDirectories() }
     private val cache by lazy { dir.resolve("cache") }
-    private val runtime by lazy { EngineRuntime(release, bundled, cache) }
+    private val runtime by lazy { EngineRuntime(release, cache) }
 
     @Test
-    fun onlyJarsThatAreNotBundledAreDownloaded() {
-        val shared = bundled.resolve("shared-1.0.jar").createFile()
+    fun onlyJarsThatAreNotCachedAreDownloaded() {
+        val shared = cache.createDirectories().resolve("shared-1.0.jar").createFile()
         val own = release.resolve("daetekt-engine.jar").createFile()
         manifest("g/shared/1.0/shared-1.0.jar", "g/core/2.0/core-2.0.jar")
         val downloaded = mutableListOf<String>()

@@ -2,6 +2,7 @@ package io.gitlab.arturbosch.detekt.idea
 
 import com.intellij.openapi.components.service
 import io.gitlab.arturbosch.detekt.idea.config.DetektPluginSettings
+import io.gitlab.arturbosch.detekt.idea.engine.EngineUnavailableException
 import io.gitlab.arturbosch.detekt.idea.engine.api.EngineFinding
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -37,6 +38,16 @@ class DetektAnnotatorTest : KotlinParsingTestCase() {
         moved.deleteExisting()
 
         assertThat(DetektAnnotator().doAnnotate(psi).findings).isEmpty()
+    }
+
+    @Test
+    fun analysisIsRetriedWhileDetektIsDownloading() {
+        val service = ConfiguredService(project) { throw EngineUnavailableException("still downloading") }
+
+        val outcome = service.execute(parseFile(poko), autoCorrect = false)
+
+        assertThat(outcome.retryable).isTrue()
+        assertThat(outcome.failure).isEqualTo("still downloading")
     }
 
     @ParameterizedTest

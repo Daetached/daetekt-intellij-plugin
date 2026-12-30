@@ -12,7 +12,6 @@ import java.nio.file.Paths
 import java.util.ServiceLoader
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.Path
-import kotlin.io.path.exists
 import kotlin.io.path.extension
 import kotlin.io.path.isDirectory
 import kotlin.io.path.name
@@ -26,28 +25,25 @@ object EngineLoader {
     private val engines = ConcurrentHashMap<String, DetektEngine>()
     private val releases by lazy { releasesIn(runtimeDirectory()) }
 
-    private val bundledRelease by lazy {
-        releases.last { !runtimeDirectory().resolve(it).resolve(ENGINE_MANIFEST).exists() }
-    }
-
     fun engineFor(kotlinVersion: String?): DetektEngine {
         val wanted = releaseFor(kotlinVersion, releases)
-        val ready = engines[wanted]
-        if (ready != null) return ready
-        val runtime = runtimeOf(wanted)
-        if (runtime.missing().isEmpty()) return loaded(wanted, runtime)
-        EngineInstaller.install(wanted, runtime)
-        return loaded(bundledRelease, runtimeOf(bundledRelease))
+        if (isInstalled(wanted)) return loaded(wanted)
+        val fallback = releases.lastOrNull { isInstalled(it) }
+        if (kotlinVersion == null && fallback != null) return loaded(fallback)
+        EngineInstaller.install(wanted, runtimeOf(wanted))
+        return loaded(fallback ?: throw EngineUnavailableException(EngineInstaller.status(wanted)))
     }
 
-    private fun loaded(release: String, runtime: EngineRuntime): DetektEngine = engines.computeIfAbsent(release) {
+    private fun isInstalled(release: String): Boolean =
+        engines.containsKey(release) || runtimeOf(release).missing().isEmpty()
+
+    private fun loaded(release: String): DetektEngine = engines.computeIfAbsent(release) {
         DetektLog.info("loading detekt engine for Kotlin $release")
-        load(runtime.jars(), EngineLoader::class.java.classLoader)
+        load(runtimeOf(release).jars(), EngineLoader::class.java.classLoader)
     }
 
     private fun runtimeOf(release: String) = EngineRuntime(
         directory = runtimeDirectory().resolve(release),
-        bundled = runtimeDirectory().resolve(bundledRelease),
         cache = Path(PathManager.getSystemPath(), "daetekt", "engines"),
     )
 

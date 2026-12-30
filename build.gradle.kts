@@ -1,11 +1,3 @@
-import org.gradle.api.artifacts.transform.CacheableTransform
-import org.gradle.api.artifacts.transform.InputArtifact
-import org.gradle.api.artifacts.transform.TransformAction
-import org.gradle.api.artifacts.transform.TransformOutputs
-import org.gradle.api.artifacts.transform.TransformParameters
-import org.gradle.api.file.FileSystemLocation
-import org.gradle.api.provider.Provider
-import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import org.jetbrains.intellij.platform.gradle.tasks.PrepareSandboxTask
@@ -14,9 +6,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
 import org.jetbrains.kotlin.gradle.dsl.jvm.JvmTargetValidationMode
 import java.security.MessageDigest
 import java.util.HexFormat
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -29,36 +18,6 @@ plugins {
 project.group = "io.gitlab.arturbosch.detekt"
 project.version = libs.versions.detektIJ.get()
 
-val artifactType = Attribute.of("artifactType", String::class.java)
-
-@CacheableTransform
-abstract class DeduplicateJarEntries : TransformAction<TransformParameters.None> {
-    @get:InputArtifact
-    @get:Classpath
-    abstract val inputArtifact: Provider<FileSystemLocation>
-
-    override fun transform(outputs: TransformOutputs) {
-        val input = inputArtifact.get().asFile
-        val output = outputs.file(input.name)
-        val seenEntries = mutableSetOf<String>()
-
-        ZipInputStream(input.inputStream().buffered()).use { zipInput ->
-            ZipOutputStream(output.outputStream().buffered()).use { zipOutput ->
-                while (true) {
-                    val entry = zipInput.nextEntry ?: break
-                    if (!seenEntries.add(entry.name)) continue
-
-                    zipOutput.putNextEntry(ZipEntry(entry.name).apply { time = entry.time })
-                    if (!entry.isDirectory) {
-                        zipInput.copyTo(zipOutput)
-                    }
-                    zipOutput.closeEntry()
-                }
-            }
-        }
-    }
-}
-
 repositories {
     mavenCentral()
     intellijPlatform {
@@ -70,7 +29,6 @@ val engine = sourceSets.create("engine")
 val testRules = sourceSets.create("testRules")
 
 val kotlinReleases = providers.gradleProperty("detekt.kotlinReleases").get().split(',').map { it.trim() }
-val bundledRelease = kotlinReleases.lastOrNull { '-' !in it } ?: kotlinReleases.last()
 
 val engineRuntimes = kotlinReleases.associateWith { release ->
     configurations.create("engineRuntime$release") {
@@ -94,11 +52,6 @@ val engineRuntimes = kotlinReleases.associateWith { release ->
 }
 
 dependencies {
-    registerTransform(DeduplicateJarEntries::class) {
-        from.attribute(artifactType, "jar")
-        to.attribute(artifactType, "deduplicated-jar")
-    }
-
     engine.compileOnlyConfigurationName(sourceSets.main.get().output)
     engine.implementationConfigurationName(libs.detekt.api)
     engine.implementationConfigurationName(libs.snakeyaml.engine)
@@ -106,14 +59,7 @@ dependencies {
         val engineVersion = "${libs.versions.detekt.get()}-dae.${release.substringBefore('-')}"
         runtime("${libs.detekt.cli.get().module}:$engineVersion")
     }
-    // detekt-rules-ktlint-wrapper 2.2.0 duplicates META-INF/LICENSE.txt and META-INF/versions/9/module-info.class entries,
-    // which JetBrains Marketplace rejects.
-    engine.runtimeOnlyConfigurationName(libs.detekt.ktlintWrapper) {
-        attributes {
-            attribute(artifactType, "deduplicated-jar")
-        }
-        because("detekt-rules-ktlint-wrapper 2.2.0 contains duplicate ZIP entries rejected by JetBrains Marketplace")
-    }
+    engine.runtimeOnlyConfigurationName(libs.detekt.ktlintWrapper)
 
     detektPlugins(libs.detekt.ktlintWrapper)
 
@@ -184,7 +130,7 @@ val syncDetektRuntime = tasks.register<Sync>("syncDetektRuntime") {
     into(layout.buildDirectory.dir("detekt-runtime"))
 }
 
-val engineManifests = (engineRuntimes - bundledRelease).mapValues { (release, runtime) ->
+val engineManifests = engineRuntimes.mapValues { (release, runtime) ->
     tasks.register("engineManifest$release") {
         val artifacts = runtime.incoming.artifacts.resolvedArtifacts
         val manifest = layout.buildDirectory.file("engine-manifests/$release/engine.txt")
@@ -203,8 +149,8 @@ val engineManifests = (engineRuntimes - bundledRelease).mapValues { (release, ru
 }
 
 tasks.withType<PrepareSandboxTask>().configureEach {
-    engineRuntimes.forEach { (release, runtime) ->
-        from(listOf(engineJar, engineManifests[release] ?: runtime)) {
+    engineManifests.forEach { (release, manifest) ->
+        from(listOf(engineJar, manifest)) {
             into(pluginName.map { "$it/detekt/$release" })
         }
     }
@@ -275,7 +221,7 @@ githubRelease {
         }
     )
     val distribution = project.layout.buildDirectory
-        .file("distributions/daetekt-${project.version}.zip")
+        .file("distributions/daetekt-intellij-plugin-${project.version}.zip")
     releaseAssets.setFrom(distribution)
 }
 

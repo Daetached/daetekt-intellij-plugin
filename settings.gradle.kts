@@ -5,7 +5,7 @@ pluginManagement {
     }
 }
 
-rootProject.name = "daetekt"
+rootProject.name = "daetekt-intellij-plugin"
 
 // build scan plugin can only be applied in settings file
 plugins {

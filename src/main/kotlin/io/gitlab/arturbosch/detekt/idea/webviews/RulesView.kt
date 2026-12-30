@@ -12,8 +12,10 @@ import com.intellij.ui.JBColor
 import com.intellij.ui.jcef.JBCefBrowser
 import com.intellij.ui.jcef.JBCefBrowserBase
 import com.intellij.ui.jcef.JBCefJSQuery
+import com.intellij.util.Alarm
 import com.intellij.util.ui.UIUtil
 import io.gitlab.arturbosch.detekt.idea.ConfiguredService
+import io.gitlab.arturbosch.detekt.idea.engine.EngineUnavailableException
 import io.gitlab.arturbosch.detekt.idea.rules.RuleEntry
 import io.gitlab.arturbosch.detekt.idea.rules.RuleSource
 import io.gitlab.arturbosch.detekt.idea.rules.RulesTheme
@@ -22,6 +24,7 @@ import io.gitlab.arturbosch.detekt.idea.rules.rulesPage
 import java.awt.datatransfer.StringSelection
 import javax.swing.JComponent
 
+private const val RELOAD_DELAY_MILLIS = 5000
 private const val LINK_LIGHT = 0x2470B3
 private const val LINK_DARK = 0x589DF6
 
@@ -31,6 +34,7 @@ internal class RulesView(
 ) : Disposable {
 
     private val logger = logger<RulesView>()
+    private val reloads = Alarm(Alarm.ThreadToUse.POOLED_THREAD, this)
     private val browser = JBCefBrowser()
     private val bridge = browserBase().let { JBCefJSQuery.create(it) }
     private var entries: List<RuleEntry>? = null
@@ -90,6 +94,11 @@ internal class RulesView(
                         render()
                     }
                     .onFailure {
+                        if (it is EngineUnavailableException) {
+                            show(emptyList(), it.message)
+                            if (!reloads.isDisposed) reloads.addRequest({ reload() }, RELOAD_DELAY_MILLIS)
+                            return@onFailure
+                        }
                         logger.warn("Could not load detekt rules", it)
                         show(emptyList(), "Could not load detekt rules: ${it.message}")
                     }

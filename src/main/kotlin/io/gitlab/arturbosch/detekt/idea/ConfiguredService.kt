@@ -17,6 +17,7 @@ import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
 import io.gitlab.arturbosch.detekt.idea.config.DetektPluginSettings
 import io.gitlab.arturbosch.detekt.idea.engine.EngineLoader
+import io.gitlab.arturbosch.detekt.idea.engine.EngineUnavailableException
 import io.gitlab.arturbosch.detekt.idea.engine.api.AnalysisOutcome
 import io.gitlab.arturbosch.detekt.idea.engine.api.AnalysisRequest
 import io.gitlab.arturbosch.detekt.idea.engine.api.DetektEngine
@@ -275,6 +276,7 @@ class ConfiguredService(
     ): AnalysisOutcome? {
         val result = runCatching { execute(content, path, autoCorrect, compile, only) }
         val error = result.exceptionOrNull() ?: return result.getOrThrow()
+        if (error is EngineUnavailableException) return failed(error.rootMessage(), retryable = true)
         if (error is ProcessCanceledException) throw error
         if (error.touchesClasspath(compile)) {
             DetektLog.warn("a classpath file changed during analysis of $path: ${error.rootMessage()}")

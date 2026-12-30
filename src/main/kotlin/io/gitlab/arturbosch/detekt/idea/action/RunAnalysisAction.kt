@@ -18,6 +18,7 @@ import io.gitlab.arturbosch.detekt.idea.KOTLIN_FILE_EXTENSIONS
 import io.gitlab.arturbosch.detekt.idea.KOTLIN_LANGUAGE_ID
 import io.gitlab.arturbosch.detekt.idea.problems.FindingsManager
 import io.gitlab.arturbosch.detekt.idea.util.PluginUtils
+import io.gitlab.arturbosch.detekt.idea.util.showNotification
 
 class RunAnalysisAction : AnAction(PluginUtils.pluginIcon()) {
 
@@ -52,9 +53,13 @@ class RunAnalysisAction : AnAction(PluginUtils.pluginIcon()) {
                 val findingsManager = FindingsManager.getInstance(project)
                 indicator.checkCanceled()
                 for (psi in psiFiles) {
-                    val findings = service.execute(psi, false).findings
+                    val outcome = service.execute(psi, false)
                     indicator.checkCanceled()
-                    findingsManager.put(psi.virtualFile, findings)
+                    if (outcome.retryable) {
+                        showNotification(title, outcome.failure.orEmpty(), project)
+                        break
+                    }
+                    findingsManager.put(psi.virtualFile, outcome.findings)
                 }
                 findingsManager.notifyListeners()
             }

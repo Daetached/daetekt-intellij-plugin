@@ -8,6 +8,7 @@ import com.intellij.util.io.HttpRequests
 import io.gitlab.arturbosch.detekt.idea.DetektBundle
 import io.gitlab.arturbosch.detekt.idea.util.DetektLog
 import io.gitlab.arturbosch.detekt.idea.util.restartAnalysis
+import io.gitlab.arturbosch.detekt.idea.util.showNotification
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -29,7 +30,9 @@ internal class EngineJar(val sha256: String, val path: String) {
     val name: String = path.substringAfterLast('/')
 }
 
-internal class EngineRuntime(private val directory: Path, private val bundled: Path, private val cache: Path) {
+internal class EngineUnavailableException(message: String) : RuntimeException(message)
+
+internal class EngineRuntime(private val directory: Path, private val cache: Path) {
 
     private val external: List<EngineJar> by lazy {
         val manifest = directory.resolve(ENGINE_MANIFEST)
@@ -39,9 +42,9 @@ internal class EngineRuntime(private val directory: Path, private val bundled: P
             .map { EngineJar(it.substringBefore(' '), it.substringAfter(' ')) }
     }
 
-    fun missing(): List<EngineJar> = external.filterNot { locate(it).exists() }
+    fun missing(): List<EngineJar> = external.filterNot { cache.resolve(it.name).exists() }
 
-    fun jars(): List<Path> = EngineLoader.runtimeJars(directory) + external.map { locate(it) }
+    fun jars(): List<Path> = EngineLoader.runtimeJars(directory) + external.map { cache.resolve(it.name) }
 
     fun install(download: (String, Path) -> Unit) {
         cache.createDirectories()
@@ -57,19 +60,22 @@ internal class EngineRuntime(private val directory: Path, private val bundled: P
         }
     }
 
-    private fun locate(jar: EngineJar): Path =
-        bundled.resolve(jar.name).takeIf { it.exists() } ?: cache.resolve(jar.name)
-
     private fun sha256(file: Path): String =
         HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(file.readBytes()))
 }
 
 internal object EngineInstaller {
 
-    private val requested = ConcurrentHashMap.newKeySet<String>()
+    private val running = ConcurrentHashMap.newKeySet<String>()
+    private val failed = ConcurrentHashMap.newKeySet<String>()
+
+    fun retryFailed() = failed.clear()
+
+    fun status(release: String): String =
+        DetektBundle.message(if (release in failed) "detekt.engine.failed" else "detekt.engine.pending")
 
     fun install(release: String, runtime: EngineRuntime) {
-        if (!requested.add(release)) return
+        if (release in failed || !running.add(release)) return
         val title = DetektBundle.message("detekt.engine.downloading", release)
         val task = object : Task.Backgroundable(null, title, true) {
             override fun run(indicator: ProgressIndicator) {
@@ -84,8 +90,18 @@ internal object EngineInstaller {
                 ProjectManager.getInstance().openProjects.forEach { restartAnalysis(it) }
             }
 
+            override fun onCancel() {
+                failed.add(release)
+            }
+
             override fun onThrowable(error: Throwable) {
+                failed.add(release)
                 DetektLog.warn("could not download detekt engine for Kotlin $release: $error")
+                ProjectManager.getInstance().openProjects.forEach { showNotification(title, status(release), it) }
+            }
+
+            override fun onFinished() {
+                running.remove(release)
             }
         }
         ApplicationManager.getApplication().invokeLater { task.queue() }
