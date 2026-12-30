@@ -25,7 +25,7 @@ class GitHubErrorReporting : ErrorReportSubmitter() {
         parentComponent: Component,
         consumer: Consumer<in SubmittedReportInfo>,
     ): Boolean {
-        val uri = URIBuilder("https://github.com/DavidArthurCole/intellijekt/issues/new")
+        val uri = URIBuilder("https://github.com/Daetached/daetekt-intellij-plugin/issues/new")
             .addParameter("title", events.mapNotNull { it.throwableText.firstLine() }.joinToString("; "))
             .addParameter("labels", "bug")
             .addParameter("body", "Please copy paste the generated bug report.")

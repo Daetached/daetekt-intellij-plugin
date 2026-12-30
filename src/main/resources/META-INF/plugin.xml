@@ -2,8 +2,8 @@
     <id>daetekt</id>
     <name>daetekt</name>
     <category>Tools Integration</category>
-    <vendor email="mail@davidarthurcole.me" url="https://github.com/DavidArthurCole">
-        DavidArthurCole/daetekt
+    <vendor email="mail@davidarthurcole.me" url="https://github.com/Daetached">
+        Daetached/daetekt
     </vendor>
 
     <description><![CDATA[
@@ -11,8 +11,16 @@
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
+    <!--
+        Since 2026.2, JCEF is provided by the bundled "Web Browser (JCEF)" plugin and must be declared as a dependency.
+        It is optional because the ID is unknown to IDEs before 2025.3.1, where JCEF is part of the platform itself.
+    -->
     <depends optional="true" config-file="detekt-jcef.xml">com.intellij.modules.jcef</depends>
-    <depends optional="true" config-file="detekt-problems.xml">com.intellij.problemsView</depends>
+    <!--
+        Since 2026.3, the Problems View API is provided by the bundled "Problems View" plugin.
+        It is optional because earlier IDEs ship the API in the platform itself.
+    -->
+    <depends optional="true" config-file="detekt-problems-view.xml">com.intellij.problemsView</depends>
     <depends optional="true" config-file="detekt-gradle.xml">com.intellij.gradle</depends>
 
     <idea-version since-build="242"/>
@@ -113,6 +121,15 @@
                 <li>Dropped support for IntelliJ earlier than 2024.3</li>
                 <li>Gradle, Java, and Kotlin updates</li>
                 <li>So so much more...</li>
+            </ul>
+        </li>
+        <li>2.4.4
+            <br>
+            <ul>
+                <li>Based on detekt 1.23.8</li>
+                <li>Fix NoClassDefFoundError for JBCefApp on IntelliJ 2026.2+ - [#553](https://github.com/detekt/detekt-intellij-plugin/pull/553), [#551](https://github.com/detekt/detekt-intellij-plugin/issues/551)</li>
+                <li>Skip detekt analysis for files that only exist in memory - [#554](https://github.com/detekt/detekt-intellij-plugin/pull/554), [#547](https://github.com/detekt/detekt-intellij-plugin/issues/547), [#528](https://github.com/detekt/detekt-intellij-plugin/issues/528)</li>
+                <li>Fix ProblemsViewPanelProvider NoClassDefFoundError on IntelliJ 2026.3+</li>
             </ul>
         </li>
         <li>2.4.3

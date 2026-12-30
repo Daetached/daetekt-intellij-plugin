@@ -6,10 +6,13 @@ import io.gitlab.arturbosch.detekt.idea.engine.api.EngineFinding
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.io.path.copyTo
 import kotlin.io.path.deleteExisting
+import kotlin.io.path.readText
 
 class DetektAnnotatorTest : KotlinParsingTestCase() {
 
@@ -34,6 +37,20 @@ class DetektAnnotatorTest : KotlinParsingTestCase() {
         moved.deleteExisting()
 
         assertThat(DetektAnnotator().doAnnotate(psi).findings).isEmpty()
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["AIAssistantSnippet.", "AIAssistantSnippet..", "fragment.kt", "Snippet.kt"])
+    fun `test files that only exist in memory are not analyzed`(fileName: String) {
+        project.service<DetektPluginSettings>().enableDetekt = true
+        val psi = inMemoryFile(name = fileName, content = poko.readText())
+
+        assertThat(ConfiguredService(project).execute(psi, autoCorrect = false).findings)
+            .describedAs("findings of the direct analysis of in-memory file '%s'", fileName)
+            .isEmpty()
+        assertThat(DetektAnnotator().doAnnotate(psi).findings)
+            .describedAs("findings of the annotator for in-memory file '%s'", fileName)
+            .isEmpty()
     }
 
     private fun runAnnotator(enabled: Boolean): List<EngineFinding> {

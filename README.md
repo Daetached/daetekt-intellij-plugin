@@ -1,9 +1,9 @@
 # IntelliJ Daetekt Plugin
 
 [![Join the DVD Discord for support](https://img.shields.io/discord/1497680181274345585)](https://discord.davidarthurcole.me/)
-![Pre Merge Checks](https://github.com/DavidArthurCole/daetekt-intellij-plugin/workflows/Pre%20Merge%20Checks/badge.svg)
+![Pre Merge Checks](https://github.com/Daetached/daetekt-intellij-plugin/workflows/Pre%20Merge%20Checks/badge.svg)
 [![JetBrains Plugin](https://img.shields.io/jetbrains/plugin/v/35914-daetekt.svg)](https://plugins.jetbrains.com/plugin/35914-daetekt)
-[![License](https://img.shields.io/github/license/DavidArthurCole/daetekt-intellij-plugin.svg)](LICENSE)
+[![License](https://img.shields.io/github/license/Daetached/daetekt-intellij-plugin.svg)](LICENSE)
 
 Integrates _detekt_, a static code analysis tool for the Kotlin programming language, into IntelliJ.
 Versus the upstream **[detekt-intellij-plugin](https://github.com/detekt/detekt-intellij-plugin)** (from which this repository is forked), this version integrates with:

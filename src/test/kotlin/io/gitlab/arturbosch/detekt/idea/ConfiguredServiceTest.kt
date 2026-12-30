@@ -57,19 +57,6 @@ class ConfiguredServiceTest : MockProjectTestCase() {
     }
 
     @Test
-    fun specialFilesNeverReachTheEngine() {
-        val engine = FakeDetektEngine()
-        val service = ConfiguredService(project, engine)
-
-        service.execute("", SPECIAL_FILENAME_FOR_DEBUGGING, false)
-        service.execute("", SPECIAL_FILENAME_AI_SNIPPED, false)
-        service.execute("val x = 1", "\\AIAssistantSnippet..", false)
-        service.execute("val x = 1", "\\AIAssistantSnippet.kt", false)
-
-        assertThat(engine.requests).isEmpty()
-    }
-
-    @Test
     fun everyJarInPluginDirectoryReachesTheEngineAlongsideExplicitJars(@TempDir dir: Path) {
         val pluginDir = dir.resolve("plugins").createDirectories()
         val first = pluginDir.resolve("a.jar").createFile()

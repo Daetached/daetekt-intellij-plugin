@@ -224,7 +224,12 @@ class ConfiguredService(
         providedContent: String?,
         timing: RunTiming,
     ): AnalysisOutcome {
-        val pathToAnalyze = file.virtualFile?.canonicalPath ?: return AnalysisOutcome.EMPTY
+        // detekt needs a regular file on disk. Files that only exist in memory, such as AI Assistant snippets
+        // or debugger code fragments, have no such path and cannot be analyzed.
+        val pathToAnalyze = file.virtualFile
+            ?.takeIf { it.isInLocalFileSystem }
+            ?.canonicalPath
+            ?: return AnalysisOutcome.EMPTY
         if (!Files.isRegularFile(Path(pathToAnalyze))) return AnalysisOutcome.EMPTY
         val sourceRoot = {
             ApplicationManager.getApplication().runReadAction(Computable {
@@ -266,7 +271,7 @@ class ConfiguredService(
         generateSequence(this) { it.cause }.last().let { it.message ?: it.javaClass.simpleName }
 
     fun previewCorrection(file: PsiFile, content: String, only: RuleRef?): String? {
-        val path = file.virtualFile?.canonicalPath ?: return null
+        val path = file.virtualFile?.takeIf { it.isInLocalFileSystem }?.canonicalPath ?: return null
         val compile = compileContext(file)
         val key = "$path|${only?.ruleSetId}:${only?.ruleId}|${content.length}|${content.hashCode()}"
         if (previewCache.size > PREVIEW_CACHE_LIMIT) previewCache.clear()
@@ -298,13 +303,7 @@ class ConfiguredService(
         autoCorrect: Boolean,
         compile: CompileContext = CompileContext.NONE,
         only: RuleRef? = null,
-    ): AnalysisOutcome {
-        val normalizedFilename = filename.replace('\\', '/')
-        if (SPECIAL_FILES_TO_IGNORE.any { normalizedFilename.startsWith(it) }) {
-            return AnalysisOutcome.EMPTY
-        }
-        return engine.analyze(request(fileContent, filename, autoCorrect, compile, only))
-    }
+    ): AnalysisOutcome = engine.analyze(request(fileContent, filename, autoCorrect, compile, only))
 }
 
 private class CachedTemplates(val path: Path, val stamp: Long, val templates: Map<String, List<FixTemplate>>)

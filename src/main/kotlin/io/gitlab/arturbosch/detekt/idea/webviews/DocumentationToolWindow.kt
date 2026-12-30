@@ -8,7 +8,6 @@ import com.intellij.openapi.wm.ToolWindowFactory
 import com.intellij.ui.components.JBPanelWithEmptyText
 import com.intellij.ui.content.ContentManagerEvent
 import com.intellij.ui.content.ContentManagerListener
-import com.intellij.ui.jcef.JBCefApp
 
 class DocumentationToolWindow : ToolWindowFactory, DumbAware {
 
@@ -55,5 +54,3 @@ class DocumentationToolWindow : ToolWindowFactory, DumbAware {
         rules.reload()
     }
 }
-
-internal fun isJcefSupported(): Boolean = runCatching { JBCefApp.isSupported() }.getOrDefault(false)

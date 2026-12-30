@@ -18,7 +18,8 @@ internal fun isDetektDocs(url: String): Boolean {
 fun showPage(page: DocsPage, project: Project) {
     withDocsWindow(project) { toolWindow ->
         toolWindow.select(DocumentationToolWindow.DOCS_TAB)
-        RulesBrowserService.getInstance().loadPage(page)
+        // RulesBrowserService creates a JCEF browser, so it must not be instantiated without JCEF.
+        if (isJcefSupported()) RulesBrowserService.getInstance().loadPage(page)
     }
 }
 
